@@ -60,7 +60,7 @@ podman compose run --rm sync-metadata
 - FastAPI: `http://localhost:8000`
 - FastAPI health: `http://localhost:8000/health`
 - Cube Playground / API: `http://localhost:4000`
-- Neo4j Browser: `http://localhost:7474`
+- Neo4j Browser: `http://localhost:7474` (username: neo4j, password: password)
 - Postgres: `localhost:5432`
 
 ## 動作確認コマンド
@@ -228,7 +228,7 @@ curl -X POST http://localhost:4000/cubejs-api/v1/load \
 
 ## データセット概要
 
-seed スクリプトは IBM GO Sales の実データを使わず、完全自作の synthetic outdoor retail dataset を生成します。
+seed スクリプトは完全自作の synthetic outdoor retail dataset を生成します。
 
 - ドメイン: outdoor equipment sales
 - 期間: `2024-01-01` から `2025-12-31`
