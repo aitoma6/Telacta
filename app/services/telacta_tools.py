@@ -391,6 +391,8 @@ def _build_answer(question: str, query_summary: dict[str, Any], data: list[dict[
         return f"平均注文単価は {_format_value(first_row.get('sales.average_order_value'))} です。"
     if "注文数" in question:
         return f"注文数は {_format_value(first_row.get('sales.order_count'))} です。"
+    if "数量" in question:
+        return f"販売数量は {_format_value(first_row.get('sales.total_quantity'))} 個です。"
     if "粗利" in question:
         return f"粗利は {_format_value(first_row.get('sales.gross_profit'))} です。"
     return f"売上は {_format_value(first_row.get('sales.total_revenue'))} です。"
