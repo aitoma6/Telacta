@@ -11,7 +11,7 @@ Telacta MVP の初期基盤です。現時点では以下を提供します。
 - `postgres`: 分析用データ格納先
 - `neo4j`: 今後の semantic context graph 用
 - `cube`: Postgres 上の sales star schema を公開する semantic layer
-- `api`: FastAPI ベースのアプリ API。現時点ではヘルスチェックのみ
+- `api`: FastAPI ベースの BI API。質問の意味解決、Cube クエリ計画・実行、回答生成を提供
 - `seed`: synthetic dataset を投入するワンショット実行用サービス
 
 Cube プロジェクトは `cube.dev` の標準的な構成に寄せており、データモデルを `cube/model/cubes/*.yml` に配置しています。
@@ -70,6 +70,22 @@ API の疎通確認:
 ```bash
 curl http://localhost:8000/health
 ```
+
+BI 質問への回答:
+
+```bash
+curl -X POST http://localhost:8000/tools/answer_bi_question \
+  -H "Content-Type: application/json" \
+  --data '{"question":"2025年のCamping Equipmentの売上は？"}'
+```
+
+主な API は以下です。データ投入後、Neo4j メタデータ同期を実行してから利用してください。
+
+- `POST /tools/search_semantic_context` — 質問に対応する用語・メジャー・ディメンションを検索
+- `POST /tools/get_cube_query_plan` — semantic context から Cube Query JSON を生成
+- `POST /tools/execute_cube_query` — Cube Query JSON を実行
+- `POST /tools/explain_metric` — メトリクス定義を取得
+- `POST /tools/answer_bi_question` — 上記をまとめて実行し、回答と集計条件を返却
 
 Cube の readiness 確認:
 
