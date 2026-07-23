@@ -31,6 +31,8 @@ PRODUCT_LINES = [
 ]
 
 DEFAULT_TIME_DIMENSION = "sales.order_date"
+DATA_START_DATE = date.fromisoformat(os.getenv("TELACTA_DATA_START_DATE", "2024-01-01"))
+DATA_END_DATE = date.fromisoformat(os.getenv("TELACTA_DATA_END_DATE", "2025-12-31"))
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,42 @@ def _extract_year(question: str) -> int | None:
     if "今年" in question:
         return date.today().year
     return None
+
+
+def _last_day_of_month(value: date) -> date:
+    if value.month == 12:
+        return value.replace(day=31)
+    return value.replace(month=value.month + 1, day=1).fromordinal(
+        value.replace(month=value.month + 1, day=1).toordinal() - 1
+    )
+
+
+def _subtract_months(value: date, months: int) -> date:
+    month_index = value.year * 12 + value.month - 1 - months
+    return date(month_index // 12, month_index % 12 + 1, 1)
+
+
+def _relative_time_plan(question: str, today: date | None = None) -> tuple[list[dict[str, Any]], str | None]:
+    """Return Cube time dimensions and a warning when the requested period has no data."""
+    today = today or date.today()
+    if "今月" in question:
+        start = today.replace(day=1)
+        end = _last_day_of_month(start)
+        if end < DATA_START_DATE or start > DATA_END_DATE:
+            return [], (
+                f"今月（{start:%Y-%m}）のデータはありません。"
+                f"利用可能な期間は {DATA_START_DATE.isoformat()} から {DATA_END_DATE.isoformat()} です。"
+            )
+        return [{"dimension": DEFAULT_TIME_DIMENSION, "dateRange": [max(start, DATA_START_DATE).isoformat(), min(end, DATA_END_DATE).isoformat()]}], None
+
+    if "直近6ヶ月" in question:
+        # Dataset end is the reference when the current date is newer than the loaded data.
+        reference = min(today, DATA_END_DATE)
+        end = _last_day_of_month(reference.replace(day=1))
+        start = _subtract_months(reference.replace(day=1), 5)
+        return [{"dimension": DEFAULT_TIME_DIMENSION, "granularity": "month", "dateRange": [max(start, DATA_START_DATE).isoformat(), end.isoformat()]}], None
+
+    return [], None
 
 
 def _extract_filters(question: str) -> list[dict[str, Any]]:
@@ -203,36 +241,24 @@ def get_cube_query_plan(question: str, semantic_context: dict[str, Any]) -> dict
             measures = ["sales.total_revenue"]
 
     year = _extract_year(question)
+    availability_warning: str | None = None
     if year is not None:
-        time_dimensions.append(
-            {
-                "dimension": DEFAULT_TIME_DIMENSION,
-                "dateRange": [f"{year}-01-01", f"{year}-12-31"],
-            }
-        )
-    elif "今月" in question:
-        today = date.today()
-        start = today.replace(day=1)
-        if start.month == 12:
-            end = start.replace(day=31)
+        start = date(year, 1, 1)
+        end = date(year, 12, 31)
+        if end < DATA_START_DATE or start > DATA_END_DATE:
+            availability_warning = (
+                f"{year}年のデータはありません。利用可能な期間は "
+                f"{DATA_START_DATE.isoformat()} から {DATA_END_DATE.isoformat()} です。"
+            )
         else:
-            next_month = start.replace(month=start.month + 1, day=1)
-            end = next_month.fromordinal(next_month.toordinal() - 1)
-        time_dimensions.append(
-            {
-                "dimension": DEFAULT_TIME_DIMENSION,
-                "dateRange": [start.isoformat(), end.isoformat()],
-            }
-        )
-    elif "直近6ヶ月" in question:
-        # Seed data currently covers 2024-01-01 to 2025-12-31.
-        time_dimensions.append(
-            {
-                "dimension": DEFAULT_TIME_DIMENSION,
-                "granularity": "month",
-                "dateRange": ["2025-07-01", "2025-12-31"],
-            }
-        )
+            time_dimensions.append(
+                {
+                    "dimension": DEFAULT_TIME_DIMENSION,
+                    "dateRange": [max(start, DATA_START_DATE).isoformat(), min(end, DATA_END_DATE).isoformat()],
+                }
+            )
+    else:
+        time_dimensions, availability_warning = _relative_time_plan(question)
 
     if "商品ライン別" in question and "products.product_line" not in dimensions:
         dimensions.append("products.product_line")
@@ -260,7 +286,10 @@ def get_cube_query_plan(question: str, semantic_context: dict[str, Any]) -> dict
         "filters": filters,
     }
 
-    return {"cube_query": cube_query, "query_summary": query_summary}
+    result = {"cube_query": cube_query, "query_summary": query_summary}
+    if availability_warning:
+        result["availability_warning"] = availability_warning
+    return result
 
 
 def execute_cube_query(cube_query: dict[str, Any]) -> dict[str, Any]:
@@ -370,6 +399,14 @@ def _build_answer(question: str, query_summary: dict[str, Any], data: list[dict[
 def answer_bi_question(question: str) -> dict[str, Any]:
     semantic_context = search_semantic_context(question)
     query_plan = get_cube_query_plan(question, semantic_context)
+    if query_plan.get("availability_warning"):
+        return {
+            "answer": query_plan["availability_warning"],
+            "semantic_context": semantic_context,
+            "query_summary": query_plan["query_summary"],
+            "cube_query": query_plan["cube_query"],
+            "data": [],
+        }
     query_result = execute_cube_query(query_plan["cube_query"])
     answer = _build_answer(question, query_plan["query_summary"], query_result["data"])
     return {
