@@ -315,6 +315,9 @@ def execute_cube_query(cube_query: dict[str, Any]) -> dict[str, Any]:
     response = _cube_request("load", {"query": cube_query})
     return {
         "cube_query": cube_query,
+        "raw_response": response,
+        "normalized_result_rows": response.get("data", []),
+        # Retained for backwards compatibility with the initial API contract.
         "data": response.get("data", []),
         "annotation": response.get("annotation", {}),
         "request_id": response.get("requestId"),
@@ -435,5 +438,7 @@ def answer_bi_question(question: str) -> dict[str, Any]:
         "semantic_context": semantic_context,
         "query_summary": query_plan["query_summary"],
         "cube_query": query_plan["cube_query"],
+        "raw_response": query_result["raw_response"],
+        "normalized_result_rows": query_result["normalized_result_rows"],
         "data": query_result["data"],
     }
