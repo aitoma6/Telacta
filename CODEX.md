@@ -32,7 +32,6 @@ Out of scope for MVP:
 - Advanced forecasting
 - Direct SQL generation by LLM
 - Tableau or Cognos integration
-- Using IBM GO Sales data directly
 
 ## Important Design Principles
 
