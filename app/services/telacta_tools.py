@@ -32,6 +32,16 @@ PRODUCT_LINES = [
 
 DEFAULT_TIME_DIMENSION = "sales.order_date"
 
+QUESTION_ALIASES = {
+    "売上高": "売上",
+    "売り上げ": "売上",
+    "国ごと": "国別",
+    "国別に": "国別",
+    "商品ラインごと": "商品ライン別",
+    "販売チャネル別": "販売方法別",
+    "キャンプ用品": "Camping Equipment",
+}
+
 
 @dataclass(frozen=True)
 class SemanticContext:
@@ -96,6 +106,14 @@ def _question_contains(question: str, candidates: list[str]) -> list[str]:
     return [candidate for candidate in candidates if candidate.lower() in lowered]
 
 
+def _normalize_question(question: str) -> str:
+    """Normalize supported Japanese phrasing before metadata matching."""
+    normalized = question
+    for alias, canonical in QUESTION_ALIASES.items():
+        normalized = normalized.replace(alias, canonical)
+    return normalized
+
+
 def _extract_year(question: str) -> int | None:
     match = re.search(r"(20\d{2})年", question)
     if match:
@@ -120,11 +138,12 @@ def _extract_filters(question: str) -> list[dict[str, Any]]:
 
 
 def search_semantic_context(question: str) -> dict[str, Any]:
+    normalized_question = _normalize_question(question)
     matched_terms: list[str] = []
     measures: list[str] = []
     dimensions: list[str] = []
     time_dimensions: list[str] = []
-    filters = _extract_filters(question)
+    filters = _extract_filters(normalized_question)
 
     with _neo4j_driver() as driver:
         with driver.session() as session:
@@ -139,7 +158,7 @@ def search_semantic_context(question: str) -> dict[str, Any]:
                 RETURN synonym.term AS matched_term, labels(target)[0] AS target_label, target.full_name AS full_name
                 """,
                 source=SYNC_SOURCE,
-                question=question,
+                question=normalized_question,
             )
             for record in result:
                 matched_term = record["matched_term"]
@@ -152,13 +171,13 @@ def search_semantic_context(question: str) -> dict[str, Any]:
                 if target_label == "Dimension" and full_name not in dimensions:
                     dimensions.append(full_name)
 
-    if "今年" in question or re.search(r"20\d{2}年", question) or "今月" in question or "直近6ヶ月" in question:
+    if "今年" in normalized_question or re.search(r"20\d{2}年", normalized_question) or "今月" in normalized_question or "直近6ヶ月" in normalized_question:
         time_dimensions.append(DEFAULT_TIME_DIMENSION)
-    if "商品ライン別" in question and "products.product_line" not in dimensions:
+    if "商品ライン別" in normalized_question and "products.product_line" not in dimensions:
         dimensions.append("products.product_line")
-    if "国別" in question and "regions.country" not in dimensions:
+    if "国別" in normalized_question and "regions.country" not in dimensions:
         dimensions.append("regions.country")
-    if "販売方法別" in question and "order_methods.order_method" not in dimensions:
+    if "販売方法別" in normalized_question and "order_methods.order_method" not in dimensions:
         dimensions.append("order_methods.order_method")
 
     confidence = 0.25
