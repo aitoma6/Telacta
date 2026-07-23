@@ -232,6 +232,19 @@ def sync_cube_metadata(tx, cubes: list[CubeMetadata]) -> dict[str, int]:
                 dimension_type=dimension.dimension_type,
             )
 
+        # A measure can be grouped by dimensions exposed by its Cube.  Store
+        # the relationship explicitly so query planning can validate it with
+        # graph traversal instead of treating metadata as an implicit list.
+        tx.run(
+            """
+            MATCH (cube:Cube {source: $source, name: $cube_name})-[:HAS_MEASURE]->(measure:Measure)
+            MATCH (cube)-[:HAS_DIMENSION]->(dimension:Dimension)
+            MERGE (measure)-[:AVAILABLE_BY]->(dimension)
+            """,
+            source=SYNC_SOURCE,
+            cube_name=cube.name,
+        )
+
         for time_dimension in cube.time_dimensions:
             time_dimension_count += 1
             tx.run(
